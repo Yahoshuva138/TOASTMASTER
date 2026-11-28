@@ -28,33 +28,39 @@ export const syncAccessRequestToCloud = async (pendingProfile: Profile): Promise
   try {
     const cleanEmail = pendingProfile.email.toLowerCase().trim();
 
-    // 1. Upsert into 'members' table
+    // 1. Upsert into 'members' table using existing schema columns
+    const memberPayload: Record<string, any> = {
+      full_name: pendingProfile.fullName,
+      email: cleanEmail,
+      role_title: pendingProfile.clubRole || 'Pending Role Assignment',
+      pathway: pendingProfile.departmentName || 'Club Roster',
+      joined_at: new Date().toISOString()
+    };
+
     const { error: membersError } = await supabase
       .from('members')
-      .upsert({
-        full_name: pendingProfile.fullName,
-        email: cleanEmail,
-        role_title: pendingProfile.clubRole || 'Pending Role Assignment',
-        club_role: pendingProfile.clubRole || 'Pending Role Assignment',
-        access_status: 'pending',
-        is_active: false,
-        joined_at: new Date().toISOString()
-      }, { onConflict: 'email' });
+      .upsert(memberPayload, { onConflict: 'email' });
 
-    // 2. Also upsert into 'profiles' table if it exists
-    await supabase
-      .from('profiles')
-      .upsert({
-        email: cleanEmail,
-        full_name: pendingProfile.fullName,
-        club_role: pendingProfile.clubRole || 'Pending Role Assignment',
-        system_role: 'member',
-        is_active: false,
-        access_status: 'pending',
-        phone: pendingProfile.phone || '',
-        github_url: pendingProfile.githubUrl || '',
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'email' });
+    if (membersError) {
+      console.warn('Upsert to members table notice:', membersError.message);
+    }
+
+    // 2. Also upsert into 'profiles' table if it exists in the database
+    try {
+      await supabase
+        .from('profiles')
+        .upsert({
+          email: cleanEmail,
+          full_name: pendingProfile.fullName,
+          club_role: pendingProfile.clubRole || 'Pending Role Assignment',
+          system_role: 'member',
+          is_active: false,
+          access_status: 'pending',
+          phone: pendingProfile.phone || '',
+          github_url: pendingProfile.githubUrl || '',
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'email' });
+    } catch (e) {}
 
     return !membersError;
   } catch (err) {
@@ -147,30 +153,35 @@ export const grantCloudMemberAccess = async (
   try {
     const cleanEmail = email.toLowerCase().trim();
 
-    // Update in 'members' table
+    // 1. Update in 'members' table using role_title (which exists in DB)
+    const updatePayload: Record<string, any> = {
+      role_title: clubRole,
+      ...(fullName ? { full_name: fullName } : {})
+    };
+
     const { error: membersErr } = await supabase
       .from('members')
-      .update({
-        role_title: clubRole,
-        club_role: clubRole,
-        access_status: 'approved',
-        is_active: true,
-        ...(fullName ? { full_name: fullName } : {})
-      })
+      .update(updatePayload)
       .eq('email', cleanEmail);
 
-    // Also update in 'profiles' table
-    await supabase
-      .from('profiles')
-      .update({
-        club_role: clubRole,
-        system_role: getSystemRoleFromTitle(clubRole),
-        access_status: 'approved',
-        is_active: true
-      })
-      .eq('email', cleanEmail);
+    if (membersErr) {
+      console.warn('Update members notice:', membersErr.message);
+    }
 
-    return true;
+    // 2. Also update in 'profiles' table if it exists
+    try {
+      await supabase
+        .from('profiles')
+        .update({
+          club_role: clubRole,
+          system_role: getSystemRoleFromTitle(clubRole),
+          access_status: 'approved',
+          is_active: true
+        })
+        .eq('email', cleanEmail);
+    } catch (e) {}
+
+    return !membersErr;
   } catch (err) {
     console.warn('Failed to grant cloud member access:', err);
     return false;
@@ -185,8 +196,18 @@ export const rejectCloudMemberAccess = async (email: string): Promise<boolean> =
 
   try {
     const cleanEmail = email.toLowerCase().trim();
-    await supabase.from('members').update({ access_status: 'rejected', is_active: false }).eq('email', cleanEmail);
-    await supabase.from('profiles').update({ access_status: 'rejected', is_active: false }).eq('email', cleanEmail);
+    await supabase
+      .from('members')
+      .update({ role_title: 'Rejected' })
+      .eq('email', cleanEmail);
+
+    try {
+      await supabase
+        .from('profiles')
+        .update({ access_status: 'rejected', is_active: false })
+        .eq('email', cleanEmail);
+    } catch (e) {}
+
     return true;
   } catch (err) {
     console.warn('Failed to reject cloud member access:', err);

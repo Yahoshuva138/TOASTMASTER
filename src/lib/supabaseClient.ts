@@ -13,7 +13,7 @@ export const getActiveSupabaseUrl = (): string => {
     const saved = localStorage.getItem('tm_supabase_url');
     if (saved && saved.trim()) return saved.trim();
   }
-  return import.meta.env.VITE_SUPABASE_URL || 'https://demo-toastmasters-hub.supabase.co';
+  return import.meta.env.VITE_SUPABASE_URL || 'https://bafywymwcfkonxadsakm.supabase.co';
 };
 
 export const getActiveSupabaseAnonKey = (): string => {
@@ -21,7 +21,7 @@ export const getActiveSupabaseAnonKey = (): string => {
     const saved = localStorage.getItem('tm_supabase_anon_key');
     if (saved && saved.trim()) return saved.trim();
   }
-  return import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.demo-key';
+  return import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJhZnl3eW13Y2Zrb254YWRzYWttIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUwNjMzNTUsImV4cCI6MjExMDYzOTM1NX0.tF-rYSGu7BBWUCw_Xvw2xImHSZMxHGWEIV7RVxiimm4';
 };
 
 export const isSupabaseConfigured = (): boolean => {
