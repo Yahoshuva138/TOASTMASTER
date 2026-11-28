@@ -28,29 +28,35 @@ export const syncAccessRequestToCloud = async (pendingProfile: Profile): Promise
   try {
     const cleanEmail = pendingProfile.email.toLowerCase().trim();
 
-    // Try inserting/updating into the 'members' table
+    // 1. Upsert into 'members' table
     const { error: membersError } = await supabase
       .from('members')
       .upsert({
         full_name: pendingProfile.fullName,
         email: cleanEmail,
-        role_title: 'Pending Role Assignment'
+        role_title: pendingProfile.clubRole || 'Pending Role Assignment',
+        club_role: pendingProfile.clubRole || 'Pending Role Assignment',
+        access_status: 'pending',
+        is_active: false,
+        joined_at: new Date().toISOString()
       }, { onConflict: 'email' });
 
-    if (!membersError) return true;
-
-    // Fallback: try 'profiles' table if schema.sql was used
+    // 2. Also upsert into 'profiles' table if it exists
     await supabase
       .from('profiles')
       .upsert({
         email: cleanEmail,
         full_name: pendingProfile.fullName,
-        club_role: 'Pending Role Assignment',
+        club_role: pendingProfile.clubRole || 'Pending Role Assignment',
         system_role: 'member',
-        is_active: false
+        is_active: false,
+        access_status: 'pending',
+        phone: pendingProfile.phone || '',
+        github_url: pendingProfile.githubUrl || '',
+        updated_at: new Date().toISOString()
       }, { onConflict: 'email' });
 
-    return true;
+    return !membersError;
   } catch (err) {
     console.warn('Cloud sync error for access request:', err);
     return false;
@@ -71,17 +77,23 @@ export const fetchCloudMembers = async (): Promise<Profile[]> => {
 
     if (!error && data && data.length > 0) {
       return data.map((cm: any) => {
-        const isPending = !cm.role_title || 
+        const isPending = 
+          cm.access_status === 'pending' || 
+          cm.is_active === false || 
+          !cm.role_title || 
           cm.role_title === 'Pending Role Assignment' || 
-          cm.role_title.toLowerCase() === 'pending';
+          cm.role_title.toLowerCase() === 'pending' ||
+          cm.club_role === 'Pending Role Assignment';
 
         return {
           id: cm.id || `cm-${cm.email}`,
           email: cm.email,
           fullName: cm.full_name || cm.email.split('@')[0].toUpperCase(),
-          clubRole: isPending ? 'Pending Role Assignment' : cm.role_title,
-          systemRole: getSystemRoleFromTitle(cm.role_title),
-          departmentName: 'Club Roster',
+          clubRole: isPending 
+            ? (cm.club_role && cm.club_role !== 'Pending Role Assignment' ? cm.club_role : 'Pending Role Assignment') 
+            : (cm.role_title || cm.club_role || 'Club Member'),
+          systemRole: getSystemRoleFromTitle(cm.role_title || cm.club_role),
+          departmentName: cm.pathway || 'Club Roster',
           isActive: !isPending,
           accessStatus: isPending ? 'pending' : 'approved',
           createdAt: cm.joined_at || new Date().toISOString(),
@@ -97,19 +109,22 @@ export const fetchCloudMembers = async (): Promise<Profile[]> => {
       .order('created_at', { ascending: false });
 
     if (!profErr && profData && profData.length > 0) {
-      return profData.map((p: any) => ({
-        id: p.id,
-        email: p.email,
-        fullName: p.full_name,
-        avatarUrl: p.avatar_url,
-        clubRole: p.club_role || 'Club Member',
-        systemRole: p.system_role || 'member',
-        departmentId: p.department_id,
-        isActive: p.is_active,
-        accessStatus: p.is_active ? 'approved' : 'pending',
-        createdAt: p.created_at,
-        updatedAt: p.updated_at
-      } as Profile));
+      return profData.map((p: any) => {
+        const isPending = p.access_status === 'pending' || p.is_active === false || p.club_role === 'Pending Role Assignment';
+        return {
+          id: p.id,
+          email: p.email,
+          fullName: p.full_name,
+          avatarUrl: p.avatar_url,
+          clubRole: p.club_role || 'Club Member',
+          systemRole: p.system_role || 'member',
+          departmentId: p.department_id,
+          isActive: !isPending,
+          accessStatus: isPending ? 'pending' : 'approved',
+          createdAt: p.created_at,
+          updatedAt: p.updated_at
+        } as Profile;
+      });
     }
 
     return [];
@@ -137,18 +152,20 @@ export const grantCloudMemberAccess = async (
       .from('members')
       .update({
         role_title: clubRole,
+        club_role: clubRole,
+        access_status: 'approved',
+        is_active: true,
         ...(fullName ? { full_name: fullName } : {})
       })
       .eq('email', cleanEmail);
 
-    if (!membersErr) return true;
-
-    // Fallback: update in 'profiles' table
+    // Also update in 'profiles' table
     await supabase
       .from('profiles')
       .update({
         club_role: clubRole,
         system_role: getSystemRoleFromTitle(clubRole),
+        access_status: 'approved',
         is_active: true
       })
       .eq('email', cleanEmail);
@@ -156,6 +173,23 @@ export const grantCloudMemberAccess = async (
     return true;
   } catch (err) {
     console.warn('Failed to grant cloud member access:', err);
+    return false;
+  }
+};
+
+/**
+ * 4. Super Admin Rejects Pending Access Request in Cloud
+ */
+export const rejectCloudMemberAccess = async (email: string): Promise<boolean> => {
+  if (!isSupabaseConfigured()) return false;
+
+  try {
+    const cleanEmail = email.toLowerCase().trim();
+    await supabase.from('members').update({ access_status: 'rejected', is_active: false }).eq('email', cleanEmail);
+    await supabase.from('profiles').update({ access_status: 'rejected', is_active: false }).eq('email', cleanEmail);
+    return true;
+  } catch (err) {
+    console.warn('Failed to reject cloud member access:', err);
     return false;
   }
 };

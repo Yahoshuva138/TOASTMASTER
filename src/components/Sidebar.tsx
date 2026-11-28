@@ -69,12 +69,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const adminNav = [
     { 
+      id: 'access-requests', 
+      label: 'Access Requests', 
+      icon: UserCheck, 
+      adminOnly: true,
+      badge: (isSuperAdmin && pendingMembersCount > 0) ? `${pendingMembersCount} Pending` : undefined,
+      badgeColor: 'bg-amber-600 text-white font-bold animate-pulse'
+    },
+    { 
       id: 'members', 
       label: 'Club Members', 
       icon: Users, 
-      officerOnly: true,
-      badge: (isSuperAdmin && pendingMembersCount > 0) ? `${pendingMembersCount} New` : undefined,
-      badgeColor: 'bg-amber-500 text-white animate-pulse'
+      officerOnly: true
     },
     { id: 'roles-permissions', label: 'Roles & RBAC', icon: ShieldCheck, adminOnly: true },
     { id: 'reports', label: 'Reports & Export', icon: BarChart3 },

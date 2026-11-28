@@ -51,7 +51,7 @@ import { AdminSettings } from './pages/AdminSettings';
 import { UserProfile } from './pages/UserProfile';
 import { RoleResources } from './pages/RoleResources';
 import { MeetingAgendas } from './pages/MeetingAgendas';
-import { fetchCloudMembers, grantCloudMemberAccess, deleteCloudMember } from './lib/cloudSync';
+import { fetchCloudMembers, grantCloudMemberAccess, rejectCloudMemberAccess, deleteCloudMember } from './lib/cloudSync';
 import { supabase, isSupabaseConfigured } from './lib/supabaseClient';
 
 export default function App() {
@@ -202,10 +202,9 @@ export default function App() {
   }, [currentUser]);
 
   // Realtime Supabase Cloud Synchronization for Members & Access Requests
-  useEffect(() => {
+  const syncWithCloud = async () => {
     if (!isSupabaseConfigured()) return;
-
-    const syncWithCloud = async () => {
+    try {
       const cloudMembers = await fetchCloudMembers();
       if (cloudMembers.length > 0) {
         setMembers(prev => {
@@ -221,9 +220,19 @@ export default function App() {
           return merged;
         });
       }
-    };
+    } catch (e) {
+      console.warn('syncWithCloud error:', e);
+    }
+  };
 
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+
+    // Initial sync
     syncWithCloud();
+
+    // Auto-poll every 20 seconds to guarantee fresh applicant requests without manual page refresh
+    const pollTimer = setInterval(syncWithCloud, 20000);
 
     // Subscribe to live postgres changes
     const channel = supabase
@@ -234,6 +243,7 @@ export default function App() {
       .subscribe();
 
     return () => {
+      clearInterval(pollTimer);
       supabase.removeChannel(channel);
     };
   }, []);
@@ -456,8 +466,25 @@ export default function App() {
   };
 
   // Reject pending access request
-  const handleRejectPendingMember = (memberId: string) => {
+  const handleRejectPendingMember = async (memberId: string) => {
+    const target = members.find(m => m.id === memberId);
     setMembers(prev => prev.filter(m => m.id !== memberId));
+    if (target?.email) {
+      await rejectCloudMemberAccess(target.email);
+    }
+
+    // Audit Log
+    const log: ActivityLogItem = {
+      id: 'act-' + Date.now(),
+      userName: currentUser?.fullName || 'Super Admin',
+      userRole: 'Super Admin',
+      action: 'ACCESS_REJECTED',
+      entityType: 'member',
+      entityId: memberId,
+      details: { email: target?.email, fullName: target?.fullName },
+      createdAt: new Date().toISOString()
+    };
+    setActivityLogs(prev => [log, ...prev]);
   };
 
   // Permanently delete member from club roster & cloud
@@ -1019,8 +1046,10 @@ export default function App() {
             <RoleResources />
           )}
 
-          {currentPage === 'members' && (
+          {(currentPage === 'members' || currentPage === 'access-requests') && (
             <MembersManagement
+              initialTab={currentPage === 'access-requests' ? 'requests' : 'roster'}
+              onRefreshCloud={syncWithCloud}
               members={members}
               departments={departments}
               tasks={tasks}

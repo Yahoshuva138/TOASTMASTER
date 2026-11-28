@@ -175,7 +175,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {/* Super Admin Quick Pending Approvals Pill */}
               {currentUser.systemRole === 'super_admin' && pendingMembersCount > 0 && (
                 <button
-                  onClick={() => onNavigate('members')}
+                  onClick={() => onNavigate('access-requests')}
                   className="flex items-center space-x-1 sm:space-x-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg font-brand text-xs sm:text-sm font-bold transition shadow-sm animate-pulse border border-amber-600"
                   title="Review & Grant Access to Pending Member Requests"
                 >
